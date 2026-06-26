@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JHAH - Verify OTP</title>
+    <style>
+      body {
+        font-family: Arial, Helvetica, sans-serif;
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        color: #222;
+      }
+      .container { width: 100%; max-width: 600px; }
+      h1 { font-size: 22px; margin-bottom: 4px; }
+      .sub { color: #555; font-size: 14px; margin-bottom: 20px; }
+      label { display: block; font-size: 14px; margin-bottom: 6px; }
+      input[type="text"] {
+        font-size: 16px;
+        padding: 8px;
+        width: 160px;
+        letter-spacing: 4px;
+        border: 1px solid #aaa;
+        border-radius: 4px;
+      }
+      .hint { font-size: 13px; color: #777; margin: 6px 0 16px; }
+      button {
+        padding: 9px 16px;
+        font-size: 14px;
+        border: 1px solid #0a6ed1;
+        background: #0a6ed1;
+        color: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      button:hover { background: #085aaa; }
+      button:disabled { opacity: 0.6; cursor: default; }
+      button.ghost {
+        background: #fff;
+        color: #444;
+        border: 1px solid #aaa;
+        margin-left: 8px;
+      }
+      .msg { font-size: 14px; margin-top: 12px; min-height: 18px; }
+      .msg.error { color: #a00; }
+      .msg.ok { color: #060; }
+      .result { margin-top: 24px; display: none; }
+      .result.show { display: block; }
+      .field { margin-bottom: 14px; }
+      .field .k { font-size: 13px; color: #555; margin-bottom: 4px; }
+      pre {
+        background: #f4f4f4;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        padding: 10px;
+        font-size: 12px;
+        overflow: auto;
+        max-height: 220px;
+        margin: 0;
+        white-space: pre-wrap;
+        word-break: break-all;
+      }
+      .copy {
+        font-size: 12px;
+        color: #0a6ed1;
+        background: none;
+        border: none;
+        cursor: pointer;
+        padding: 0;
+        float: right;
+      }
+      hr { border: none; border-top: 1px solid #ddd; margin: 24px 0; }
+      .footer { color: #888; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+    <h1>Verify OTP</h1>
+    <div class="sub">Auth code captured. Enter the one-time passcode to exchange it for a token.</div>
+
+    <div id="otpStep">
+      <label for="otp">One-Time Passcode</label>
+      <input id="otp" type="text" maxlength="6" inputmode="numeric" autocomplete="off" />
+      <div class="hint">PoC code: 123456</div>
+      <button id="verifyBtn">Verify</button>
+      <button class="ghost" onclick="location.href='/'">Back to login</button>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div class="result" id="result">
+      <p class="msg ok">Authenticated - token issued.</p>
+      <div class="field">
+        <div class="k">Token type / scope / expires in</div>
+        <div id="meta"></div>
+      </div>
+      <div class="field">
+        <div class="k">Phone number</div>
+        <div id="phone"></div>
+      </div>
+      <div class="field">
+        <div class="k">Access token <button class="copy" id="copyToken">copy</button></div>
+        <pre id="token"></pre>
+      </div>
+      <div class="field" id="idTokenField" style="display:none">
+        <div class="k">ID token</div>
+        <pre id="idToken"></pre>
+      </div>
+      <div class="field">
+        <div class="k">Granted scope</div>
+        <pre id="scope"></pre>
+      </div>
+      <div class="field">
+        <div class="k">Access-token claims</div>
+        <pre id="claims"></pre>
+      </div>
+      <div class="field" id="idClaimsField" style="display:none">
+        <div class="k">ID-token claims</div>
+        <pre id="idClaims"></pre>
+      </div>
+      <div class="field" id="userinfoField" style="display:none">
+        <div class="k">UserInfo (/oauth2/userinfo)</div>
+        <pre id="userinfo"></pre>
+      </div>
+      <button class="ghost" id="resetBtn">Start over (clear session)</button>
+    </div>
+    </div>
+
+    <script>
+      const otpInput = document.getElementById("otp");
+      const msg = document.getElementById("msg");
+      const verifyBtn = document.getElementById("verifyBtn");
+
+      otpInput.addEventListener("input", () => {
+        otpInput.value = otpInput.value.replace(/\D/g, "");
+      });
+      otpInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") verify();
+      });
+      otpInput.focus();
+
+      async function verify() {
+        const otp = otpInput.value;
+        if (otp.length !== 6) {
+          msg.className = "msg error";
+          msg.textContent = "Please enter all 6 digits.";
+          return;
+        }
+        verifyBtn.disabled = true;
+        verifyBtn.textContent = "Verifying...";
+        msg.className = "msg";
+        msg.textContent = "";
+        try {
+          const res = await fetch("/api/verify-otp", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ otp }),
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            msg.className = "msg error";
+            msg.textContent = data.error || "Verification failed.";
+            return;
+          }
+          showResult(data);
+        } catch (err) {
+          msg.className = "msg error";
+          msg.textContent = "Network error: " + err;
+        } finally {
+          verifyBtn.disabled = false;
+          verifyBtn.textContent = "Verify";
+        }
+      }
+
+      function showResult(data) {
+        document.getElementById("otpStep").style.display = "none";
+        document.getElementById("result").classList.add("show");
+        document.getElementById("meta").textContent =
+          data.token_type + " / " + data.scope + " / " + data.expires_in + "s";
+        document.getElementById("phone").textContent = data.phone_number || "(not provided)";
+        document.getElementById("token").textContent = data.access_token;
+        if (data.id_token) {
+          document.getElementById("idTokenField").style.display = "block";
+          document.getElementById("idToken").textContent = data.id_token;
+        }
+        document.getElementById("scope").textContent = data.scope || "(none)";
+        document.getElementById("claims").textContent = JSON.stringify(data.claims, null, 2);
+        if (data.id_claims && Object.keys(data.id_claims).length) {
+          document.getElementById("idClaimsField").style.display = "block";
+          document.getElementById("idClaims").textContent = JSON.stringify(data.id_claims, null, 2);
+        }
+        if (data.userinfo) {
+          document.getElementById("userinfoField").style.display = "block";
+          document.getElementById("userinfo").textContent = JSON.stringify(data.userinfo, null, 2);
+        }
+      }
+
+      verifyBtn.addEventListener("click", verify);
+
+      document.getElementById("copyToken").addEventListener("click", () => {
+        navigator.clipboard.writeText(document.getElementById("token").textContent);
+        const b = document.getElementById("copyToken");
+        b.textContent = "copied";
+        setTimeout(() => (b.textContent = "copy"), 1200);
+      });
+      document.getElementById("resetBtn").addEventListener("click", async () => {
+        await fetch("/api/logout", { method: "POST" });
+        location.href = "/";
+      });
+    </script>
+  </body>
+</html>

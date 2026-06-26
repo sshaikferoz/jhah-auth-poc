@@ -1,0 +1,12 @@
+{
+  "name": "jhah-auth-poc",
+  "version": "1.0.0",
+  "description": "OTP + OAuth token exchange single-page PoC (no DB, in-memory session)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "gen:diagram": "node scripts/gen-diagram.mjs"
+  }
+}
